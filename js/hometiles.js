@@ -68,6 +68,8 @@
       icon: "<svg class=\"icon\" viewBox=\"0 0 24 24\"><path d=\"M12 3 4 7v10l8 4 8-4V7z\"/><path d=\"M4 7l8 4 8-4M12 11v10\"/></svg>" },
     { view: "rack", cat: "labels", name: "Rack Labels", desc: "4x6 bay tags with 1D barcode and QR.", kw: "rack labels bay tags 4x6",
       icon: "<svg class=\"icon\" viewBox=\"0 0 24 24\"><path d=\"M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z\"/><circle cx=\"12\" cy=\"10\" r=\"2.4\"/></svg>" },
+    { view: "codeSheet", cat: "labels", name: "Barcode Sheet", desc: "Many bay/location labels on one 8.5x11 sheet \u2014 paste a list from Excel or build a range (MOTO01\u2013MOTO15). 1D, QR or both.", kw: "barcode sheet multi labels bay tags temporary qr 1d list range print",
+      icon: '<svg class="icon" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M6 7v4M8 7v4M11 7v4M13 7v4M16 7v4M18 7v4M6 14v4M9 14v4M11 14v4M14 14v4M16 14v4M18 14v4"/></svg>' },
     { view: "signs", cat: "labels", name: "Bay Signs", desc: "8.5x11 warehouse signage with barcode.", kw: "bay aisle signs 8.5x11 signage",
       icon: "<svg class=\"icon\" viewBox=\"0 0 24 24\"><rect x=\"3\" y=\"4\" width=\"18\" height=\"13\" rx=\"1.5\"/><path d=\"M8 21h8M12 17v4\"/></svg>" },
     { view: "generate", cat: "labels", name: "Generate Code", desc: "Turn any text or number into a QR code or barcode \u2014 download, share, or print at 4x6 with the text underneath.", kw: "qr code barcode generate make print",

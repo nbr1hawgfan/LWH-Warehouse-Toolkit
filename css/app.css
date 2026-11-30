@@ -3214,3 +3214,28 @@ button.cya-link{background:none;border:0;color:var(--brand);padding:0;min-height
 .eb-recent{display:flex;flex-direction:column;gap:6px;margin-bottom:24px}
 .eb-rec{border:1px solid var(--line);border-left:4px solid var(--frame-black);padding:8px 12px;background:#fff}
 .eb-rec .mh-sub{overflow:hidden;text-overflow:ellipsis}
+
+/* =========================================================================
+   Barcode Sheet (v1.104.0) — js/codesheet.js. 8.5x11, 0.35in margins.
+   ========================================================================= */
+.cs-out{display:flex;flex-direction:column;gap:18px;align-items:center}
+.cs-page{width:7.8in;height:10.3in;display:grid;gap:0;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.15);box-sizing:border-box}
+.cs-cell{border:1px dashed #9aa0a6;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:.12in;overflow:hidden;min-width:0;min-height:0;box-sizing:border-box;gap:.06in}
+.cs-text{flex:0 0 auto;font-weight:900;line-height:1;white-space:nowrap;color:#000;font-family:Arial,Helvetica,sans-serif;letter-spacing:.01em}
+.cs-sub{font-size:11px;color:#333;text-align:center}
+.cs-bar{display:block;width:92%;flex:1 1 0;min-height:0;max-height:48%}
+.cs-qr{flex:1 1 0;min-height:0;aspect-ratio:1/1;max-width:92%;display:flex;align-items:center;justify-content:center}
+.cs-qr img,.cs-qr canvas{width:100%!important;height:100%!important;object-fit:contain;image-rendering:pixelated}
+.cs-both{flex:1 1 0;min-height:0;width:100%;display:flex;align-items:center;justify-content:center;gap:4%}
+.cs-both .cs-bar{width:62%;max-height:100%;height:80%}
+.cs-both .cs-qr{height:96%;flex:0 0 auto;max-width:34%}
+.cs-small .cs-cell{padding:.05in;gap:.02in}
+.cs-small .cs-sub{font-size:7px}
+.cs-small .cs-bar{max-height:52%}
+.cs-mid .cs-cell{padding:.08in}
+@media print{
+  .cs-out{display:block}
+  .cs-page{box-shadow:none;break-after:page;page-break-after:always;margin:0}
+  .cs-page:last-child{break-after:auto;page-break-after:auto}
+  .cs-cell{border-color:#bbb}
+}
