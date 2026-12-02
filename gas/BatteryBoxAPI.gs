@@ -31,6 +31,9 @@
 //  v4.1 (Toolkit v1.91.0) — ORDER_DEFAULTS: orders default to ARCB /
 //    Fort Smith, AR / S19845; priorities FedEx 2-Day and Overnight;
 //    LD numbers always start with "LD" (people type the digits).
+//  v4.2 (Toolkit v1.105.0) — shipment history email, print log and
+//    receiving report take a From / To date range (by ship / receive
+//    date). "Days back" still works for anything that sends a number.
 //  Setup: docs/BATTERY_BOX_SETUP.md in the Toolkit repo.
 //
 //  EMAIL PALETTE
@@ -119,6 +122,27 @@ function fmtDate(val) {
       return Utilities.formatDate(d, CONFIG.TIMEZONE, 'yyyy-MM-dd');
   } catch(e) {}
   return s.substring(0, 10);
+}
+
+// Report period (v4.2): {from:'yyyy-MM-dd', to:'yyyy-MM-dd'} or a number of days back.
+var _MONTHS_ = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function _niceDate_(s) { var p = String(s).split('-'); return _MONTHS_[Number(p[1]) - 1] + ' ' + Number(p[2]) + ', ' + p[0]; }
+function _period_(arg) {
+  var re = /^\d{4}-\d{2}-\d{2}$/;
+  if (arg && typeof arg === 'object' && re.test(arg.from || '') && re.test(arg.to || '')) {
+    var f = arg.from, t = arg.to;
+    if (f > t) { var x = f; f = t; t = x; }
+    var lbl = f === t ? _niceDate_(f) : _niceDate_(f) + ' – ' + _niceDate_(t);
+    return { from: f, to: t, label: lbl, inText: f === t ? 'on ' + lbl : 'from ' + _niceDate_(f) + ' to ' + _niceDate_(t) };
+  }
+  var days = Math.max(1, Math.min(3650, parseInt(arg, 10) || 30));
+  var d = new Date(); d.setDate(d.getDate() - days);
+  return { from: Utilities.formatDate(d, CONFIG.TIMEZONE, 'yyyy-MM-dd'), to: today(),
+           label: 'Last ' + days + ' Days', inText: 'in the last ' + days + ' days' };
+}
+function _inPeriod_(P, dateVal, fallback) {
+  var d = fmtDate(dateVal) || fmtDate(fallback);
+  return !!d && d >= P.from && d <= P.to;
 }
 
 function numVal(v) {
@@ -1279,15 +1303,13 @@ function setupSyncTrigger() {
 }
 
 function sendShipmentHistoryReport(email, daysBack) {
-  daysBack = daysBack || 30;
+  var P         = _period_(daysBack);
   var shipments = getShipments();
-  var cutoff    = new Date();
-  cutoff.setDate(cutoff.getDate() - daysBack);
   var filtered  = shipments.filter(function(s) {
-    return s.timestamp && new Date(s.timestamp) >= cutoff;
+    return _inPeriod_(P, s.date, s.timestamp);
   });
 
-  var subject  = 'Shipment History — Last ' + daysBack + ' Days — Logistics Warehouse';
+  var subject  = 'Shipment History — ' + P.label + ' — Logistics Warehouse';
   var todayStr = today();
   var histData = getHistory();
 
@@ -1341,17 +1363,17 @@ function sendShipmentHistoryReport(email, daysBack) {
       '<thead><tr>' +
       ['Date','PO Number','Customer','Item','Qty','FedEx Tracking','Shipped By'].map(function(h) { return _th(h); }).join('') +
       '</tr></thead><tbody>' +
-      (rows || '<tr><td colspan="7" style="padding:24px;text-align:center;color:#6B7280">No shipments in the last ' + daysBack + ' days</td></tr>') +
+      (rows || '<tr><td colspan="7" style="padding:24px;text-align:center;color:#6B7280">No shipments ' + P.inText + '</td></tr>') +
       '</tbody></table>' +
       '<div style="padding:14px 0 4px;font-size:11px;color:#6B7280;text-align:center">BOM Inventory System — Logistics Warehouse</div>' +
     '</td></tr>';
 
   var html = _emailShell(750,
-    _emailHeader('Logistics Warehouse', 'Shipment History — Last ' + daysBack + ' Days',
+    _emailHeader('Logistics Warehouse', 'Shipment History — ' + P.label,
                  filtered.length + ' shipment(s) | Generated ' + todayStr) + body);
 
   GmailApp.sendEmail(CONFIG.NOTIFY.join(','), subject,
-    filtered.length + ' shipment(s) in last ' + daysBack + ' days.',
+    filtered.length + ' shipment(s) ' + P.inText + '.',
     { htmlBody: html, name: 'BOM Inventory System' });
   return { success: true };
 }
@@ -1396,12 +1418,10 @@ function sendOpenOrdersReport(email) {
 }
 
 function sendReceivingReport(email, daysBack) {
-  daysBack  = daysBack || 30;
+  var P     = _period_(daysBack);
   var log   = getReceivingLog();
-  var cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - daysBack);
-  var filtered = log.filter(function(r) { return new Date(r.date) >= cutoff; });
-  var subject  = 'Receiving Report — Last ' + daysBack + ' Days — Logistics Warehouse';
+  var filtered = log.filter(function(r) { return _inPeriod_(P, r.date); });
+  var subject  = 'Receiving Report — ' + P.label + ' — Logistics Warehouse';
   var td = 'padding:8px;border-bottom:1px solid #E3E6EA;color:#1A1A1A;';
   var rows     = filtered.map(function(r) {
     return '<tr><td style="' + td + '">' + r.date + '</td>' +
@@ -1416,7 +1436,7 @@ function sendReceivingReport(email, daysBack) {
     '<thead><tr>' +
     ['Date','Component','PO #','Vendor','Qty In','Total $'].map(function(h) { return _th(h); }).join('') +
     '</tr></thead><tbody>' +
-    (rows || '<tr><td colspan="6" style="padding:20px;text-align:center;color:#6B7280">No receiving records in last ' + daysBack + ' days</td></tr>') +
+    (rows || '<tr><td colspan="6" style="padding:20px;text-align:center;color:#6B7280">No receiving records ' + P.inText + '</td></tr>') +
     '</tbody></table>');
   GmailApp.sendEmail(CONFIG.NOTIFY.join(','), subject, filtered.length + ' receiving event(s).', { htmlBody: html, name: 'BOM Inventory System' });
   return { success: true };
@@ -1496,12 +1516,10 @@ function buildDailyEmailHtml(d, components, todayStr) {
 }
 
 function getShipmentHistoryHTML(daysBack) {
-  daysBack  = daysBack || 30;
+  var P         = _period_(daysBack);
   var shipments = getShipments();
-  var cutoff    = new Date();
-  cutoff.setDate(cutoff.getDate() - daysBack);
   var filtered  = shipments.filter(function(s) {
-    return s.timestamp && new Date(s.timestamp) >= cutoff;
+    return _inPeriod_(P, s.date, s.timestamp);
   });
 
   var histData = getHistory();
@@ -1564,7 +1582,7 @@ function getShipmentHistoryHTML(daysBack) {
     '<div class="header">' +
       '<div class="company">Logistics Warehouse — Fort Smith, AR</div>' +
       '<div class="title">Shipment History Log</div>' +
-      '<div class="subtitle">Period: Last ' + daysBack + ' days | Generated: ' + todayStr + ' | ' + filtered.length + ' shipment(s)</div>' +
+      '<div class="subtitle">Period: ' + P.label + ' | Generated: ' + todayStr + ' | ' + filtered.length + ' shipment(s)</div>' +
     '</div>' +
     '<div class="kpi-row">' +
       '<div class="kpi"><div class="kpi-val">' + filtered.length + '</div><div class="kpi-lbl">Total Shipments</div></div>' +
@@ -1576,7 +1594,7 @@ function getShipmentHistoryHTML(daysBack) {
     '<th style="width:130px">Item</th><th style="width:45px;text-align:center">Qty</th>' +
     '<th>FedEx Tracking</th><th style="width:100px">Shipped By</th>' +
     '</tr></thead><tbody>' +
-    (rows || '<tr><td colspan="7" style="padding:20px;text-align:center;color:#999">No shipments in the last ' + daysBack + ' days</td></tr>') +
+    (rows || '<tr><td colspan="7" style="padding:20px;text-align:center;color:#999">No shipments ' + P.inText + '</td></tr>') +
     '</tbody><tfoot><tr>' +
     '<td colspan="4" style="border:1px solid #ddd;padding:8px 10px"><strong>TOTAL</strong></td>' +
     '<td style="border:1px solid #ddd;padding:8px 10px;text-align:center;font-weight:700">' + totalQty + '</td>' +
@@ -2458,7 +2476,7 @@ function apiSaveCustomer_(b) {
 
 /** Emails and the tracking-sheet sync. Each goes to the same list the old page used. */
 function apiReport_(b, who) {
-  var type = String(b.type || ''), days = Math.max(1, Math.min(365, parseInt(b.days, 10) || 30)), r;
+  var type = String(b.type || ''), days = _rangeArg_(b), r;
   if (type === 'daily')          { r = sendReportNow(null); }
   else if (type === 'ships')     { r = sendShipmentHistoryReport(null, days); }
   else if (type === 'orders')    { r = sendOpenOrdersReport(null); }
@@ -2494,6 +2512,12 @@ function apiTrigger_(b, who) {
 }
 
 function apiPrintLog_(b) {
-  var days = Math.max(1, Math.min(365, parseInt(b.days, 10) || 30));
-  return { html: getShipmentHistoryHTML(days) };
+  return { html: getShipmentHistoryHTML(_rangeArg_(b)) };
+}
+
+/** From / To from the Toolkit (v4.2), else days back. */
+function _rangeArg_(b) {
+  var re = /^\d{4}-\d{2}-\d{2}$/;
+  if (re.test(String(b.from || '')) && re.test(String(b.to || ''))) return { from: String(b.from), to: String(b.to) };
+  return Math.max(1, Math.min(365, parseInt(b.days, 10) || 30));
 }

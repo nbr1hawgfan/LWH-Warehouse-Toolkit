@@ -1,16 +1,15 @@
-# Email Employees — v1.103.0
+# Battery Box date ranges — v1.105.0
 
-## 1. PTO Apps Script (once) — full steps in docs/EMAIL_EMPLOYEES_SETUP.md
-PTO Sheet → Extensions → Apps Script → paste `gas/PTO_Api_v1.4.0.gs` over Api.gs → Save →
-Deploy → Manage deployments → edit → New version (same /exec link). Optional: run `apiSelfTest`.
+## 1. BOM Inventory Apps Script (once)
+BOM Inventory Sheet → Extensions → Apps Script → paste `gas/BatteryBoxAPI.gs` over Code.gs → Save →
+Deploy → Manage deployments → edit (pencil) → Version: New version → Deploy (same /exec link).
+Until this is done, the new date pickers still show on screen, but emails and the print log ignore them and send the last 30 days.
 
 ## 2. Files in this release
-- `js/emailblast.js` — **new file**
-- `index.html` — screen, script tag, version 1.103.0
-- `js/manager.js` — Email Employees card under People
-- `css/app.css` — styles at the end
-- `service-worker.js` — cache v1-103-0, new file cached
-- `gas/PTO_Api_v1.4.0.gs` (was PTO_Api_v1.3.0.gs), `docs/EMAIL_EMPLOYEES_SETUP.md` — reference copies
-- `CHANGELOG.md`, `README.md`, `REDEPLOY_NOTES.md` — docs
+- `js/batterybox.js` — From / To ranges on Shipments, Receiving history and Reports
+- `gas/BatteryBoxAPI.gs` — v4.2, `from` / `to` on `report` and `printLog`
+- `index.html` — version 1.105.0, batterybox.js cache-buster
+- `service-worker.js` — cache v1-105-0
+- `CHANGELOG.md`, `REDEPLOY_NOTES.md` — docs
 
 Hard refresh after it's live; on phones close and reopen the app once with signal.
