@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.105.0
+- **Battery Box & BOM — date ranges:** pick a **From / To** date (e.g. Oct 5 → Nov 12) instead of "days back", with quick picks for Last 7 days, Last 30 days, This month, Last month and This year.
+  - **Shipments tab:** the list, totals, Excel export and **Print log** all follow the range (by ship date). Starts on All; search still works inside the range.
+  - **Components → Receiving history:** same From / To filter for the list and Excel.
+  - **Reports tab:** the Shipment history email, Print / save PDF, and the Receiving / PO report use the From / To range (default last 30 days), with a live count of what's in it before you send. Email subjects and the printed log show the dates, e.g. "Shipment History — Oct 5, 2026 – Nov 12, 2026".
+  - Backend: `gas/BatteryBoxAPI.gs` **v4.2** — `report` and `printLog` accept `from` / `to` (yyyy-MM-dd) and filter by ship / receive date; `days` still works. Paste over Code.gs in the BOM Inventory project and redeploy (same /exec link).
+
 ## v1.103.0
 - **Email Employees (new, Manager → People):** managers check off the people they want from the PTO tracker's Employees list (only people with an email on file), type or paste a subject and message, and send. Each person gets their own company-branded email, optionally starting "Hi [first name],"; replies go to the manager who sent it, with an optional copy to the sender.
   - Search by name / email / department / manager, department filter, Select all shown, Clear, and **saved groups** on the device.

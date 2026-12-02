@@ -1,4 +1,4 @@
-/* BATTERY BOX & BOM (v1.89.0) — production / assembly model for the battery box shipments.
+/* BATTERY BOX & BOM (v1.89.0; date ranges v1.105.0) — production / assembly model for the battery box shipments.
    Build masters from components → ship whole orders from built stock with FedEx tracking + LD numbers.
    Replaces the "BOM Inventory — Manager Portal" Apps Script page. The Google Sheet stays the database and
    the script keeps every email, timer and the Battery Box Shipment Tracking sheet sync:
@@ -32,6 +32,28 @@
   const parseTrk=s=>(!s||s==='N/A')?[]:String(s).split('|').map(x=>x.trim()).filter(Boolean);
   const parseLd=s=>(!s||s==='N/A')?[]:String(s).split('|').map(x=>x.trim());
   const fedex=t=>'https://www.fedex.com/fedextrack/?tracknumbers='+encodeURIComponent(t);
+  // ---- date ranges (v1.105.0)
+  const daysAgo=k=>{ const d=new Date(); d.setDate(d.getDate()-k); return ymd(d); };
+  const niceD=s=>{ if(!s) return ''; const p=s.split('-'); return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); };
+  function preset(k){ const t=new Date(), y=t.getFullYear(), m=t.getMonth();
+    return ({ '7':{from:daysAgo(7),to:ymd(t)}, '30':{from:daysAgo(30),to:ymd(t)}, '90':{from:daysAgo(90),to:ymd(t)},
+      month:{from:ymd(new Date(y,m,1)),to:ymd(t)}, lmonth:{from:ymd(new Date(y,m-1,1)),to:ymd(new Date(y,m,0))},
+      ytd:{from:ymd(new Date(y,0,1)),to:ymd(t)}, all:{from:'',to:''} })[k]; }
+  const inRange=(r,d)=>{ d=String(d||'').slice(0,10); if(!r.from&&!r.to) return true; if(!d) return false; return (!r.from||d>=r.from)&&(!r.to||d<=r.to); };
+  const rangeLabel=r=>!r.from&&!r.to?'All dates':r.from&&r.to?(r.from===r.to?niceD(r.from):niceD(r.from)+' – '+niceD(r.to)):r.from?'Since '+niceD(r.from):'Through '+niceD(r.to);
+  /** From / To boxes + quick picks. Wire with wireRange(id, …). */
+  function rangeHtml(id,r,allowAll){
+    const q=[['7','Last 7 days'],['30','Last 30 days'],['month','This month'],['lmonth','Last month'],['ytd','This year']].concat(allowAll?[['all','All']]:[]);
+    return `<div class="pr-filters bb-range no-print" id="${id}"><label>From<input type="date" data-bbr="from" value="${esc(r.from)}"></label><label>To<input type="date" data-bbr="to" value="${esc(r.to)}"></label>
+      <div class="pr-quick">${q.map(([k,l])=>`<button type="button" class="ghost pr-small" data-bbrq="${k}">${l}</button>`).join('')}</div></div>`;
+  }
+  function wireRange(id,set,after){ const box=$(id); if(!box) return; const f=box.querySelector('[data-bbr="from"]'), t=box.querySelector('[data-bbr="to"]');
+    const apply=r=>{ if(r.from&&r.to&&r.from>r.to) r={from:r.to,to:r.from}; f.value=r.from; t.value=r.to; set(r); if(after) after(); };
+    f.onchange=t.onchange=()=>apply({from:f.value,to:t.value});
+    box.querySelectorAll('[data-bbrq]').forEach(b=>b.onclick=()=>apply(preset(b.dataset.bbrq))); }
+  /** A range the script can use: both ends filled (open start = 2000-01-01, open end = today). */
+  const fullRange=r=>({from:r.from||'2000-01-01',to:r.to||ymd(new Date())});
+  const rangeFile=r=>!r.from&&!r.to?ymd(new Date()):(r.from||'start')+'_to_'+(r.to||ymd(new Date()));
 
   // ---------------------------------------------------------------- state
   let D=null, ME=null, DEF=null, ERR='', loading=false, built=false;
@@ -42,6 +64,8 @@
   let compSub='stock', compQ='', compOnly='all', compEdit='', compEditMode='';
   let bomSel='', bomForm=null;
   let shipQ='';
+  // Date ranges (v1.105.0): '' = open-ended. Shipments + receiving history start on All; the report emails on the last 30 days.
+  let shipRange={from:'',to:''}, recRange={from:'',to:''}, repShipRange=null, repRecRange=null;
   let custForm=null, custQ='';
 
   const apiUrl=()=>String(ls.get(LS_URL,'')||API_DEFAULT||'').trim();
@@ -467,12 +491,17 @@
         <div class="sr-calc" id="bbRCalc"></div>
         <div class="pr-grid2"><label>Received by<input id="bbRBy" value="${esc(ME?ME.name:'')}"></label><label>Notes<input id="bbRN"></label></div>
         <div class="actions"><button type="button" id="bbRSave">Receive + update inventory</button></div>`:'<p class="hint">Your access is view-only.</p>'}</div>
-      <div class="card pr-card"><div class="pr-cardhead"><h3>Receiving history</h3><div class="pr-dashact no-print"><button type="button" class="ghost pr-small" id="bbRX">Excel</button></div></div>
-        ${D.receivingLog.length?`<div class="pr-scroll"><table class="pr-table"><thead><tr><th>Date</th><th>Component</th><th>PO #</th><th>Vendor</th><th class="r">Qty</th><th class="r">Total</th><th>By</th></tr></thead><tbody>
-        ${D.receivingLog.slice(0,150).map(r=>`<tr><td class="nw">${esc(r.date)}</td><td><b>${esc(r.componentCode)}</b></td><td>${esc(r.poNumber)}</td><td>${esc(r.vendor)}</td><td class="r sr-good">+${int(r.qtyReceived)}</td><td class="r">${money(r.totalCost)}</td><td class="pr-small-t">${esc(r.receivedBy)}</td></tr>`).join('')}
-        </tbody></table></div>`:empty('No receiving records yet.')}</div></div>`;
-    $('bbRX').onclick=()=>excel('battery_box_receiving_'+ymd(new Date())+'.xlsx','Receiving',['Log ID','Date','Component','Component Name','PO Number','Vendor','Qty Received','Unit Cost','Total Cost','Received By','Notes'],
-      D.receivingLog.map(r=>[r.id,r.date,r.componentCode,r.componentName,r.poNumber,r.vendor,n(r.qtyReceived),n(r.unitCost),n(r.totalCost),r.receivedBy,r.notes]),[6,7,8]);
+      <div class="card pr-card"><div class="pr-cardhead"><h3>Receiving history <span class="pr-count" id="bbRCount"></span></h3><div class="pr-dashact no-print"><button type="button" class="ghost pr-small" id="bbRX">Excel</button></div></div>
+        ${rangeHtml('bbRRange',recRange,true)}<div id="bbRT"></div></div></div>`;
+    const recList=()=>D.receivingLog.filter(r=>inRange(recRange,r.date));
+    const recDraw=()=>{ const rows=recList();
+      $('bbRCount').textContent='· '+rangeLabel(recRange)+' · '+plural(rows.length,'record')+' · '+int(rows.reduce((a,r)=>a+n(r.qtyReceived),0))+' in';
+      $('bbRT').innerHTML=rows.length?`<div class="pr-scroll"><table class="pr-table"><thead><tr><th>Date</th><th>Component</th><th>PO #</th><th>Vendor</th><th class="r">Qty</th><th class="r">Total</th><th>By</th></tr></thead><tbody>
+        ${rows.slice(0,150).map(r=>`<tr><td class="nw">${esc(r.date)}</td><td><b>${esc(r.componentCode)}</b></td><td>${esc(r.poNumber)}</td><td>${esc(r.vendor)}</td><td class="r sr-good">+${int(r.qtyReceived)}</td><td class="r">${money(r.totalCost)}</td><td class="pr-small-t">${esc(r.receivedBy)}</td></tr>`).join('')}
+        </tbody></table></div>${rows.length>150?'<p class="hint">Showing the newest 150 — use Excel for everything in this range.</p>':''}`:empty(D.receivingLog.length?'No receiving records in this date range.':'No receiving records yet.'); };
+    recDraw(); wireRange('bbRRange',r=>{ recRange=r; },recDraw);
+    $('bbRX').onclick=()=>excel('battery_box_receiving_'+rangeFile(recRange)+'.xlsx','Receiving',['Log ID','Date','Component','Component Name','PO Number','Vendor','Qty Received','Unit Cost','Total Cost','Received By','Notes'],
+      recList().map(r=>[r.id,r.date,r.componentCode,r.componentName,r.poNumber,r.vendor,n(r.qtyReceived),n(r.unitCost),n(r.totalCost),r.receivedBy,r.notes]),[6,7,8]);
     if(!canEdit()) return;
     const calc=()=>{ const c=comp($('bbRC').value), q=n($('bbRQ').value), u=n($('bbRU').value);
       $('bbRInfo').innerHTML=c?`On hand now <b>${int(c.quantity)}</b> · low ${int(c.lowThreshold)} · critical ${int(c.criticalThreshold)}`:'';
@@ -550,26 +579,26 @@
   // ================================================================ SHIPMENTS
   function renderShipments(){
     $('bbBody').innerHTML=`<div class="card pr-card"><div class="pr-cardhead"><h3>Shipments <span class="pr-count" id="bbShCount"></span></h3>
-        <div class="pr-dashact no-print"><button type="button" class="ghost pr-small" id="bbShX">Excel</button><button type="button" class="ghost pr-small" id="bbShP">Print log…</button></div></div>
+        <div class="pr-dashact no-print"><button type="button" class="ghost pr-small" id="bbShX">Excel</button><button type="button" class="ghost pr-small" id="bbShP" title="Prints the date range below (last 30 days when no range is set)">Print log</button></div></div>
+      ${rangeHtml('bbShRange',shipRange,true)}
       <input type="search" id="bbShQ" class="no-print" placeholder="Search customer, item, PO, tracking or LD number" value="${esc(shipQ)}" aria-label="Search shipments"><div id="bbShT"></div></div>`;
-    const list=()=>{ const q=shipQ.trim().toLowerCase(); return D.shipments.filter(s=>has(q,s.customer,s.item,s.tracking,s.ldNumbers,s.shippedBy,s.id,s.notes,s.date,poFor(s))); };
+    const list=()=>{ const q=shipQ.trim().toLowerCase(); return D.shipments.filter(s=>inRange(shipRange,s.date)&&has(q,s.customer,s.item,s.tracking,s.ldNumbers,s.shippedBy,s.id,s.notes,s.date,poFor(s))); };
     const draw=()=>{ const rows=list();
-      $('bbShCount').textContent='· '+plural(rows.length,'shipment')+' · '+int(rows.reduce((a,s)=>a+n(s.qtyShipped),0))+' units';
+      $('bbShCount').textContent='· '+rangeLabel(shipRange)+' · '+plural(rows.length,'shipment')+' · '+int(rows.reduce((a,s)=>a+n(s.qtyShipped),0))+' units';
       $('bbShT').innerHTML=rows.length?`<div class="pr-scroll"><table class="pr-table"><thead><tr><th>Date</th><th>PO #</th><th>Customer</th><th>Item</th><th class="r">Qty</th><th>FedEx tracking / LD</th><th>Shipped by</th></tr></thead><tbody>
         ${rows.slice(0,300).map(s=>`<tr><td class="nw">${esc(s.date)}</td><td>${esc(poFor(s)||'—')}</td><td><b>${esc(s.customer)}</b>${s.address?`<div class="pr-small-t">${esc(s.address)}</div>`:''}</td><td>${esc(s.item)}</td><td class="r">${int(s.qtyShipped)}</td><td>${trackStack(s.tracking,s.ldNumbers)}</td><td class="pr-small-t">${esc(s.shippedBy)}${s.notes?'<br>'+esc(s.notes):''}</td></tr>`).join('')}
         </tbody></table></div>${rows.length>300?'<p class="hint">Showing the newest 300 — search to narrow it down, or use Excel for everything.</p>':''}`:empty('No shipments match.'); };
-    draw(); $('bbShQ').oninput=e=>{ shipQ=e.target.value; draw(); };
+    draw(); $('bbShQ').oninput=e=>{ shipQ=e.target.value; draw(); }; wireRange('bbShRange',r=>{ shipRange=r; },draw);
     $('bbShX').onclick=()=>{ const rows=list(); const box=[]; for(let i=1;i<=10;i++) box.push('Box '+i+' FedEx','Box '+i+' LD');
-      excel('battery_box_shipments_'+ymd(new Date())+'.xlsx','Shipments',['Shipment ID','Date','PO Number','Customer','Address','Item','Qty Shipped','Shipped By','Notes'].concat(box),
+      excel('battery_box_shipments_'+rangeFile(shipRange)+'.xlsx','Shipments',['Shipment ID','Date','PO Number','Customer','Address','Item','Qty Shipped','Shipped By','Notes'].concat(box),
         rows.map(s=>{ const t=parseTrk(s.tracking), l=parseLd(s.ldNumbers), b=[]; for(let i=0;i<10;i++) b.push(t[i]||'',l[i]||''); return [s.id,s.date,poFor(s),s.customer,s.address,s.item,n(s.qtyShipped),s.shippedBy,s.notes].concat(b); }),[6]); };
-    $('bbShP').onclick=()=>printLog();
+    $('bbShP').onclick=()=>printLog(shipRange.from||shipRange.to?fullRange(shipRange):preset('30'));
   }
-  async function printLog(){
-    const v=prompt('Print the shipment log for how many days back?','30'); if(v==null) return;
-    const days=Math.max(1,Math.min(365,parseInt(v,10)||30));
+  /** Printable shipment log for a From / To range (the script builds the page). */
+  async function printLog(r){
     const w=window.open('','_blank'); if(!w) return toast('Allow pop-ups for this site to print the log.');
     w.document.write('<p style="font-family:Arial;padding:30px">Building the shipment log…</p>');
-    try{ const r=await api('printLog',{days}); w.document.open(); w.document.write(r.html); w.document.close(); }
+    try{ const x=await api('printLog',{from:r.from,to:r.to}); w.document.open(); w.document.write(x.html); w.document.close(); }
     catch(e){ w.close(); toast(errText(e)); }
   }
 
@@ -606,18 +635,19 @@
     const ed=canEdit();
     const card=(title,tag,body)=>`<div class="card pr-card"><div class="pr-cardhead"><h3>${title}</h3>${tag?badge(tag,'good'):''}</div>${body}</div>`;
     const dis=ed?'':' disabled';
+    if(!repShipRange) repShipRange=preset('30'); if(!repRecRange) repRecRange=preset('30');
     $('bbBody').innerHTML=`${ed?'':'<div class="pr-msg pr-msg-warn">Your access is view-only — reports and timers need edit access.</div>'}
       <p class="hint">Each email goes to the same list the old page used (set in the script's CONFIG). Only the weekly customer report takes addresses here.</p>
       <div class="bb-reports">
       ${card('Daily inventory report','',`<p class="hint">Stock levels, master stock ready to ship, critical and low components. Sends itself at 8 AM once the timer is on.</p>
         <div class="actions"><button type="button" data-bbrep="daily"${dis}>Send now</button> <button type="button" class="ghost" data-bbtrg="daily"${dis}>Turn on 8 AM timer</button></div>`)}
-      ${card('Shipment history','',`<p class="hint">Every shipment with FedEx links, LD numbers, PO and customer.</p>
-        <label>Days back<input type="number" id="bbRepSD" min="1" max="365" value="30"></label>
+      ${card('Shipment history','',`<p class="hint">Every shipment in the date range (by ship date) with FedEx links, LD numbers, PO and customer.</p>
+        ${rangeHtml('bbRepSR',repShipRange,false)}<p class="pr-small-t" id="bbRepSInfo"></p>
         <div class="actions"><button type="button" data-bbrep="ships"${dis}>Send email</button> <button type="button" class="ghost" id="bbRepPrint">Print / save PDF</button></div>`)}
       ${card('Open orders','',`<p class="hint">Open and pending orders with customer, item, quantity and priority.</p>
         <div class="actions"><button type="button" data-bbrep="orders"${dis}>Send now</button></div>`)}
-      ${card('Receiving / PO report','',`<p class="hint">Receiving log with PO numbers, vendors, quantities and totals.</p>
-        <label>Days back<input type="number" id="bbRepRD" min="1" max="365" value="30"></label>
+      ${card('Receiving / PO report','',`<p class="hint">Receiving log for the date range with PO numbers, vendors, quantities and totals.</p>
+        ${rangeHtml('bbRepRR',repRecRange,false)}<p class="pr-small-t" id="bbRepRInfo"></p>
         <div class="actions"><button type="button" data-bbrep="receiving"${dis}>Send now</button></div>`)}
       ${card('Weekly customer report','Auto — Sat 6 PM',`<p class="hint">The week's shipments with FedEx tracking, LD numbers and a CSV attached. The Saturday timer sends it to the customer list in the script; "Send now" sends it to the addresses below (the usual internal list is copied).</p>
         <label>Email(s), comma separated<input id="bbRepWE" value="${esc(ls.get('lwh_bbWeekly','')||'')}" placeholder="customer@company.com, other@company.com"></label>
@@ -625,17 +655,20 @@
       ${card('Battery Box tracking sheet','External sheet',`<p class="hint">Writes one row per box (tracking + LD number + ship date) to the shared Battery Box Shipment Tracking sheet. Skips numbers already there — safe to run any time. The Dealer Name column is never touched.</p>
         <div class="actions"><button type="button" data-bbrep="sync"${dis}>Sync now</button> <button type="button" class="ghost" data-bbtrg="sync"${dis}>Turn on 7 AM sync</button></div>`)}
       </div>`;
-    $('bbRepPrint').onclick=async()=>{ const days=Math.max(1,Math.min(365,parseInt($('bbRepSD').value,10)||30));
-      const w=window.open('','_blank'); if(!w) return toast('Allow pop-ups for this site to print the log.');
-      w.document.write('<p style="font-family:Arial;padding:30px">Building the shipment log…</p>');
-      try{ const r=await api('printLog',{days}); w.document.open(); w.document.write(r.html); w.document.close(); }catch(e){ w.close(); toast(errText(e)); } };
+    // Live count under each range so people see what the email will hold before sending.
+    const sInfo=()=>{ const r=fullRange(repShipRange), rows=D.shipments.filter(s=>inRange(r,s.date)); $('bbRepSInfo').textContent=rangeLabel(r)+' · '+plural(rows.length,'shipment')+' · '+int(rows.reduce((a,s)=>a+n(s.qtyShipped),0))+' units'; };
+    const rInfo=()=>{ const r=fullRange(repRecRange), rows=D.receivingLog.filter(x=>inRange(r,x.date)); $('bbRepRInfo').textContent=rangeLabel(r)+' · '+plural(rows.length,'receiving record'); };
+    sInfo(); rInfo();
+    wireRange('bbRepSR',r=>{ repShipRange=r; },sInfo); wireRange('bbRepRR',r=>{ repRecRange=r; },rInfo);
+    $('bbRepPrint').onclick=()=>printLog(fullRange(repShipRange));
     if(!ed) return;
     const names={daily:'the daily inventory report',ships:'the shipment history email',orders:'the open orders report',receiving:'the receiving report',weekly:'the weekly customer report',sync:'the tracking sheet sync'};
     $('bbBody').querySelectorAll('[data-bbrep]').forEach(b=>b.onclick=()=>{
       const type=b.dataset.bbrep, a={type};
-      if(type==='ships') a.days=$('bbRepSD').value; if(type==='receiving') a.days=$('bbRepRD').value;
+      if(type==='ships') Object.assign(a,fullRange(repShipRange)); if(type==='receiving') Object.assign(a,fullRange(repRecRange));
       if(type==='weekly'){ a.emails=$('bbRepWE').value.trim(); if(!a.emails) return toast('Enter at least one email address.'); ls.set('lwh_bbWeekly',a.emails); }
-      if(type!=='sync'&&!confirm('Send '+names[type]+' now?')) return;
+      const period=type==='ships'||type==='receiving'?' for '+rangeLabel(a):'';
+      if(type!=='sync'&&!confirm('Send '+names[type]+period+' now?')) return;
       busy(b,type==='sync'?'Syncing…':'Sending…',()=>api('report',a)).then(r=>{ toast(r.message||'Done'); msg(esc(r.message||'Done'),'good'); }).catch(e=>{ toast(errText(e)); msg(esc(errText(e)),'bad'); });
     });
     $('bbBody').querySelectorAll('[data-bbtrg]').forEach(b=>b.onclick=()=>{
